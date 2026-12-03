@@ -1,6 +1,7 @@
 import { Card } from "@/components/zelar/card";
 import { PageHeader } from "@/components/zelar/misc";
-import { FormularioDeSenha } from "@/app/gestor/minha-senha/formulario";
+import { Suspense } from "react";
+import { FormularioDaConta } from "@/app/gestor/minha-senha/conta";
 
 export const metadata = { title: "Minha senha" };
 
@@ -11,7 +12,9 @@ export default function MinhaSenhaDoAdminPage() {
         Escolha uma senha só sua.
       </PageHeader>
       <Card className="max-w-md">
-        <FormularioDeSenha depois="/admin/empresas" />
+        <Suspense>
+          <FormularioDaConta depois="/admin/empresas" />
+        </Suspense>
       </Card>
     </>
   );

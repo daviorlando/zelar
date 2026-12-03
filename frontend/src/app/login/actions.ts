@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { urlDoSite } from "@/lib/empresa";
 import { erroDeEnvio } from "@/lib/envio";
+import { MUITAS_TENTATIVAS_DE_LOGIN, reservarTentativa } from "@/lib/limite-login";
 import { supabaseForUser } from "@/lib/supabase/server";
 
 export type LoginState = { error?: string };
@@ -21,12 +22,14 @@ function destinoInterno(voltar: string): string {
 }
 
 export async function login(_: LoginState, formData: FormData): Promise<LoginState> {
+  const email = String(formData.get("email") ?? "");
+  const liberar = await reservarTentativa("login", email);
+  if (!liberar) return { error: MUITAS_TENTATIVAS_DE_LOGIN };
   const supabase = await supabaseForUser();
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: String(formData.get("email") ?? ""),
-    password: String(formData.get("password") ?? ""),
-  });
-  if (error) return { error: "E-mail ou senha incorretos." };
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password: String(formData.get("password") ?? "") });
+  if (error) return { error: error.status === 429 ? MUITAS_TENTATIVAS_DE_LOGIN : "E-mail ou senha incorretos." };
+  // Só as falhas contam para o limite.
+  await liberar();
   const { data: perfil } = await supabase.from("app_user").select("role").eq("user_id", data.user.id).maybeSingle();
   if (perfil?.role === "super_admin") redirect("/admin/empresas");
   redirect(destinoInterno(String(formData.get("voltar") ?? "")));
@@ -39,6 +42,8 @@ export async function login(_: LoginState, formData: FormData): Promise<LoginSta
 export async function pedirNovaSenha(_: EstadoEsqueci, form: FormData): Promise<EstadoEsqueci> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   if (email) {
+    // Cada pedido conta (dá certo ou não): evita encher a caixa de alguém de e-mails.
+    if (!(await reservarTentativa("esqueci", email))) return { erro: MUITAS_TENTATIVAS_DE_LOGIN, email };
     const supabase = await supabaseForUser();
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: urlDoSite("/auth/confirm") });
     if (error) return { erro: erroDeEnvio(error), email };

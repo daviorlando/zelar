@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { supabaseForUser } from "@/lib/supabase/server";
+import { supabaseAdmin, supabaseForUser } from "@/lib/supabase/server";
 
 export type EstadoDaConfirmacao = { erro?: string };
 
@@ -23,6 +23,20 @@ export async function confirmarAcesso(_: EstadoDaConfirmacao, form: FormData): P
     const { data, error } = await supabase.auth.verifyOtp({ type: tipo, token_hash: String(form.get("token") ?? "") });
     if (error || !data.user) return { erro: VENCIDO };
     usuario = data.user;
+  }
+  // O link é para criar senha: até criar, a sessão só abre Minha senha (proxy, ações e RLS
+  // conferem o aviso). Sem isso, um link de nova senha dava acesso ao painel inteiro.
+  const { error: erroDoAviso } = await supabaseAdmin().auth.admin.updateUserById(usuario.id, { app_metadata: { trocar_senha: true } });
+  if (erroDoAviso) {
+    await supabase.auth.signOut({ scope: "local" });
+    return { erro: "Não foi possível continuar. Tente o link de novo em alguns minutos." };
+  }
+  // O token guarda os dados da conta: renovado, já sai com o aviso. Sem renovar, o token antigo
+  // (sem o aviso) abriria o painel: melhor sair e pedir o link de novo.
+  const { error: erroAoRenovar } = await supabase.auth.refreshSession();
+  if (erroAoRenovar) {
+    await supabase.auth.signOut({ scope: "local" });
+    return { erro: "Não foi possível continuar. Tente o link de novo em alguns minutos." };
   }
   const { data: perfil } = await supabase.from("app_user").select("role").eq("user_id", usuario.id).maybeSingle();
   redirect(perfil?.role === "super_admin" ? "/admin/minha-senha" : "/gestor/minha-senha");

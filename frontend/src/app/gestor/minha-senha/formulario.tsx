@@ -5,9 +5,10 @@ import { useActionState, useEffect } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/zelar/button";
 import { Field, Input } from "@/components/zelar/input";
-import { trocarMinhaSenha, type Resultado } from "../gestores/actions";
+import { trocarMinhaSenha, type Resultado } from "@/app/gestor/gestores/actions";
 
-export function FormularioDeSenha({ depois = "/gestor/quadro" }: { depois?: string }) {
+/** pedirAtual: troca por vontade própria (não a obrigatória depois de link ou senha temporária). */
+export function FormularioDeSenha({ depois = "/gestor/quadro", pedirAtual = false }: { depois?: string; pedirAtual?: boolean }) {
   const router = useRouter();
   const [estado, enviar, ocupado] = useActionState<Resultado, FormData>(trocarMinhaSenha, {});
 
@@ -19,8 +20,13 @@ export function FormularioDeSenha({ depois = "/gestor/quadro" }: { depois?: stri
 
   return (
     <form action={enviar} className="flex flex-col gap-4">
+      {pedirAtual && (
+        <Field label="Senha atual" htmlFor="atual">
+          <Input id="atual" name="atual" type="password" required autoComplete="current-password" autoFocus />
+        </Field>
+      )}
       <Field label="Nova senha (pelo menos 8 caracteres)" htmlFor="senha">
-        <Input id="senha" name="senha" type="password" required minLength={8} autoComplete="new-password" autoFocus />
+        <Input id="senha" name="senha" type="password" required minLength={8} autoComplete="new-password" autoFocus={!pedirAtual} />
       </Field>
       <Field label="Repita a nova senha" htmlFor="confirmacao">
         <Input id="confirmacao" name="confirmacao" type="password" required minLength={8} autoComplete="new-password" />

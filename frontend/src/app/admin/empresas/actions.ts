@@ -48,12 +48,27 @@ export async function convidarOutroGestor(empresaId: string, form: FormData): Pr
   return { ok: `Convite enviado para ${gestor.email}.` };
 }
 
-/** Convite vencido ou email perdido: manda um link novo para criar a senha. */
-export async function reenviarAcesso(email: string): Promise<Resultado> {
+/**
+ * Convite vencido, email perdido ou senha esquecida: manda um link para o gestor criar uma senha
+ * nova. Só para gestor de empresa (o id vem da lista, não um e-mail qualquer). A conta passa a
+ * exigir senha nova e quem estava conectado sai: o link não vira um atalho para o painel.
+ */
+export async function reenviarAcesso(userId: string): Promise<Resultado> {
   if (!(await exigirSuperAdmin())) return { erro: "Sem permissão." };
-  const { error } = await supabaseAdmin().auth.resetPasswordForEmail(email, { redirectTo: urlDoSite("/auth/confirm") });
+  const admin = supabaseAdmin();
+  const { data: perfil } = await admin.from("app_user").select("role").eq("user_id", userId).maybeSingle();
+  if (perfil?.role !== "manager") return { erro: "Gestor não encontrado." };
+  const { data: conta, error: erroDaConta } = await admin.auth.admin.getUserById(userId);
+  const email = conta.user?.email;
+  if (erroDaConta || !email) return { erro: "Gestor não encontrado." };
+  const marcada = await admin.auth.admin.updateUserById(userId, { app_metadata: { trocar_senha: true } });
+  if (marcada.error) return { erro: marcada.error.message };
+  const encerradas = await admin.rpc("encerrar_sessoes", { conta: userId });
+  if (encerradas.error) return { erro: encerradas.error.message };
+  const { error } = await admin.auth.resetPasswordForEmail(email, { redirectTo: urlDoSite("/auth/confirm") });
   if (error) return { erro: erroDeEnvio(error) };
-  return { ok: `Link enviado para ${email}.` };
+  revalidatePath("/admin/empresas");
+  return { ok: `Link de nova senha enviado para ${email}.` };
 }
 
 /** Desativar corta o painel e os celulares da empresa na hora; os dados ficam. */

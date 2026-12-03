@@ -139,7 +139,7 @@ export function AcoesDaEmpresa({ id, nome, ativa }: { id: string; nome: string; 
   );
 }
 
-export function ReenviarAcesso({ email }: { email: string }) {
+export function ReenviarAcesso({ id }: { id: string }) {
   const [ocupado, iniciar] = useTransition();
   return (
     <Button
@@ -148,13 +148,13 @@ export function ReenviarAcesso({ email }: { email: string }) {
       disabled={ocupado}
       onClick={() =>
         iniciar(async () => {
-          const r = await reenviarAcesso(email);
+          const r = await reenviarAcesso(id);
           if (r.erro) toast.error(r.erro);
           else toast.success(r.ok);
         })
       }
     >
-      {ocupado ? "Enviando…" : "Reenviar acesso"}
+      {ocupado ? "Enviando…" : "Enviar link de nova senha"}
     </Button>
   );
 }

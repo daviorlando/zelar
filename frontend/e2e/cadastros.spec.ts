@@ -172,7 +172,7 @@ test.describe("cadastros e email", () => {
     await criarEmpresa(admin, empresa, "Gestor A4", gestor);
     await expect(admin.getByText(`Empresa criada. Convite enviado para ${gestor}.`)).toBeVisible();
     await expect(cartaoDaEmpresa(admin, empresa).getByText(gestor)).toBeVisible();
-    await expect(cartaoDaEmpresa(admin, empresa).getByText("ainda não criou a senha")).toBeVisible();
+    await expect(cartaoDaEmpresa(admin, empresa).getByText("precisa criar a senha")).toBeVisible();
 
     const conta = lerUsuario(gestor);
     expect(conta?.role).toBe("manager");
@@ -458,13 +458,13 @@ test.describe("cadastros e email", () => {
     await page.context().close();
   });
 
-  test("Reenviar acesso manda um link novo e o convidado cria a senha", async ({ browser }) => {
+  test("Enviar link de nova senha: o convidado cria a senha", async ({ browser }) => {
     const quantas = (await resumos(convidado)).length;
     await admin.goto("/admin/empresas");
     const linha = cartaoDaEmpresa(admin, empresa).getByRole("listitem").filter({ hasText: convidado });
-    await expect(linha).toContainText("ainda não criou a senha");
-    await linha.getByRole("button", { name: "Reenviar acesso" }).click();
-    await expect(admin.getByText(`Link enviado para ${convidado}.`)).toBeVisible();
+    await expect(linha).toContainText("precisa criar a senha");
+    await linha.getByRole("button", { name: "Enviar link de nova senha" }).click();
+    await expect(admin.getByText(`Link de nova senha enviado para ${convidado}.`)).toBeVisible();
 
     const email = await esperarEmail(convidado, quantas + 1);
     expect(email.Subject).toBe("Criar nova senha do Zelar");
@@ -482,6 +482,60 @@ test.describe("cadastros e email", () => {
     expect(conta?.app.trocar_senha).toBe(false);
     expect(conta?.company_id).toBe(idDaEmpresa(empresa));
     await page.context().close();
+  });
+
+  test("link de nova senha para quem JÁ tem senha: não abre o painel sem criar outra", async ({ browser }) => {
+    // O defeito relatado: o link logava e dava acesso a tudo sem pedir senha nova.
+    const doTemporario = await novaPagina(browser);
+    await entrar(doTemporario, temporario, "senha-recuperada-1");
+    await doTemporario.waitForURL("**/gestor/quadro");
+
+    const quantas = (await resumos(temporario)).length;
+    await admin.goto("/admin/empresas");
+    const linha = cartaoDaEmpresa(admin, empresa).getByRole("listitem").filter({ hasText: temporario });
+    await linha.getByRole("button", { name: "Enviar link de nova senha" }).click();
+    await expect(admin.getByText(`Link de nova senha enviado para ${temporario}.`)).toBeVisible();
+    expect(lerUsuario(temporario)?.app.trocar_senha).toBe(true);
+    // A sessão que estava aberta caiu (o token de renovação não vale mais).
+    expect(sql(`select count(*) from auth.sessions where user_id = '${lerUsuario(temporario)?.id}'`)).toBe("0");
+
+    // O link aberto no navegador do super-admin avisa que a conta dele vai sair.
+    const email = await esperarEmail(temporario, quantas + 1);
+    await admin.goto(email.link);
+    await expect(admin.getByRole("status").filter({ hasText: SUPER.email })).toBeVisible();
+
+    const page = await novaPagina(browser);
+    await page.goto(email.link);
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.waitForURL("**/gestor/minha-senha");
+    for (const caminho of ["/gestor/quadro", "/gestor/funcionarios", "/gestor/gestores", "/gestor/aparelhos", "/admin/empresas"]) {
+      await page.goto(caminho);
+      await expect(page, caminho).toHaveURL(/\/gestor\/minha-senha$/);
+    }
+    await escolherSenha(page, "senha-depois-do-link-1");
+    await page.waitForURL("**/gestor/quadro");
+    expect(lerUsuario(temporario)?.app.trocar_senha).toBe(false);
+    await page.context().close();
+    await doTemporario.context().close();
+  });
+
+  test("trocar a própria senha por vontade própria pede a senha atual", async ({ browser }) => {
+    const page = await novaPagina(browser);
+    await entrar(page, temporario, "senha-depois-do-link-1");
+    await page.waitForURL("**/gestor/quadro");
+    await page.goto("/gestor/minha-senha");
+    await page.getByLabel("Senha atual").fill("senha-errada-123");
+    await escolherSenha(page, "senha-voluntaria-1");
+    await expect(page.getByRole("alert").filter({ hasText: "Senha atual incorreta." })).toBeVisible();
+    await page.getByLabel("Senha atual").fill("senha-depois-do-link-1");
+    await escolherSenha(page, "senha-voluntaria-1");
+    await page.waitForURL("**/gestor/quadro");
+    await page.context().close();
+
+    const nova = await novaPagina(browser);
+    await entrar(nova, temporario, "senha-voluntaria-1");
+    await nova.waitForURL("**/gestor/quadro");
+    await nova.context().close();
   });
 
   test("gestor comum em /admin é barrado", async () => {

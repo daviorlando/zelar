@@ -1,6 +1,8 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { MUITAS_TENTATIVAS_DE_LOGIN, reservarTentativa } from "@/lib/limite-login";
 import { revalidatePath } from "next/cache";
 import { convidarGestor, criarGestorComSenha, emailValido } from "@/lib/convite";
 import { exigirGestor } from "@/lib/empresa";
@@ -11,10 +13,16 @@ export type Resultado = { erro?: string; senha?: string; ok?: string };
 /** Fácil de ditar ou digitar: sem letras e números que se confundem. */
 function senhaTemporaria(): string {
   const letras = "abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRSTUVWXYZ2345679";
-  return [...randomBytes(12)].map((b) => letras[b % letras.length]).join("");
+  return Array.from({ length: 12 }, () => letras[randomInt(letras.length)]).join("");
 }
 
 const NUNCA = "876000h"; // 100 anos: o Supabase não tem "desativado", só bloqueio com prazo.
+
+/** Senha nova ou conta desativada: quem estava conectado com a anterior sai de todos os aparelhos. */
+async function encerrarSessoes(id: string): Promise<string | null> {
+  const { error } = await supabaseAdmin().rpc("encerrar_sessoes", { conta: id });
+  return error?.message ?? null;
+}
 
 /** Alterar contas usa a chave secreta, que ignora o RLS: o alvo precisa ser da mesma empresa. */
 async function colegaDaEmpresa(id: string): Promise<{ eu: string } | { erro: string }> {
@@ -49,6 +57,8 @@ export async function redefinirSenha(id: string): Promise<Resultado> {
   const senha = senhaTemporaria();
   const { error } = await supabaseAdmin().auth.admin.updateUserById(id, { password: senha, app_metadata: { trocar_senha: true } });
   if (error) return { erro: error.message };
+  const falha = await encerrarSessoes(id);
+  if (falha) return { erro: `Senha trocada, mas as sessões abertas continuam: ${falha}` };
   return { senha };
 }
 
@@ -60,6 +70,8 @@ export async function definirAtivo(id: string, ativo: boolean): Promise<Resultad
   const { error } = await admin.auth.admin.updateUserById(id, { ban_duration: ativo ? "none" : NUNCA });
   if (error) return { erro: error.message };
   if (!ativo) {
+    const sessoes = await encerrarSessoes(id);
+    if (sessoes) return { erro: `Gestor desativado, mas as sessões abertas continuam: ${sessoes}` };
     // O que ele liberou sai junto: códigos ainda não usados e celulares ligados com a senha dele.
     // Ligados por código ficam: são celulares da fábrica, usados por todos.
     const agora = new Date().toISOString();
@@ -73,7 +85,10 @@ export async function definirAtivo(id: string, ativo: boolean): Promise<Resultad
   return { ok: ativo ? "Gestor reativado." : "Gestor desativado." };
 }
 
-/** A pessoa escolhe a própria senha e o aviso de senha temporária sai da sessão. */
+/**
+ * A pessoa escolhe a própria senha e o aviso de troca pendente sai da sessão. Fora da troca
+ * obrigatória, pede a senha atual: um navegador esquecido aberto não basta para tomar a conta.
+ */
 export async function trocarMinhaSenha(_: Resultado, form: FormData): Promise<Resultado> {
   const senha = String(form.get("senha") ?? "");
   if (senha.length < 8) return { erro: "A senha precisa ter pelo menos 8 caracteres." };
@@ -82,9 +97,35 @@ export async function trocarMinhaSenha(_: Resultado, form: FormData): Promise<Re
   const supabase = await supabaseForUser();
   const { data: sessao } = await supabase.auth.getClaims();
   const id = sessao?.claims?.sub as string | undefined;
-  if (!id) return { erro: "Entre no painel de novo." };
+  const email = sessao?.claims?.email as string | undefined;
+  if (!id || !email) return { erro: "Entre no painel de novo." };
+  const obrigatoria = (sessao?.claims?.app_metadata as { trocar_senha?: boolean } | undefined)?.trocar_senha === true;
+
+  if (!obrigatoria) {
+    const atual = String(form.get("atual") ?? "");
+    if (!atual) return { erro: "Informe a senha atual." };
+    if (atual === senha) return { erro: "Escolha uma senha diferente da atual." };
+    const liberar = await reservarTentativa("senha-atual", email);
+    if (!liberar) return { erro: MUITAS_TENTATIVAS_DE_LOGIN };
+    // Cliente descartável: conferir a senha não mexe na sessão deste navegador.
+    const conferir = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = await conferir.auth.signInWithPassword({ email, password: atual });
+    if (error) return { erro: error.status === 429 ? MUITAS_TENTATIVAS_DE_LOGIN : "Senha atual incorreta." };
+    await liberar();
+    // Só a sessão da conferência; "global" (o padrão) derrubaria também a deste navegador.
+    await conferir.auth.signOut({ scope: "local" });
+  }
+
+  // Pela sessão da pessoa (o Supabase recusa repetir a senha temporária). Com "secure password
+  // change" ligado, sessão com mais de 24 h pede reautenticação: a senha atual já foi conferida
+  // acima, ou a troca é a obrigatória, então o servidor troca direto.
   const { error } = await supabase.auth.updateUser({ password: senha });
-  if (error) {
+  if (error?.code === "reauthentication_needed") {
+    const direto = await supabaseAdmin().auth.admin.updateUserById(id, { password: senha });
+    if (direto.error) return { erro: `Não foi possível trocar: ${direto.error.message}` };
+  } else if (error) {
     return { erro: error.code === "same_password" ? "Escolha uma senha diferente da atual." : `Não foi possível trocar: ${error.message}` };
   }
   // O aviso fica onde só o servidor escreve (app_metadata): a pessoa não consegue apagá-lo sem trocar a senha.
@@ -92,5 +133,7 @@ export async function trocarMinhaSenha(_: Resultado, form: FormData): Promise<Re
   if (erroDoAviso) return { erro: `Senha trocada, mas o aviso continua: ${erroDoAviso.message}` };
   // O token guarda os dados da conta: sem renovar, o painel continuaria pedindo a troca.
   await supabase.auth.refreshSession();
+  // Outros aparelhos com a senha antiga (ou com o link) saem; este continua.
+  await supabase.auth.signOut({ scope: "others" });
   return { ok: "Senha trocada." };
 }

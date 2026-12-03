@@ -87,7 +87,9 @@ Em **Gestores → Novo gestor**: nome e e-mail. Dois jeitos de dar o acesso:
 - **Enviar convite:** a pessoa recebe o e-mail e escolhe a senha.
 - **Usar senha temporária:** o painel mostra uma senha para passar em mãos; no primeiro acesso a pessoa troca.
 
-Na mesma tela se gera nova senha e se desativa uma conta (o gestor desativado perde o acesso e os celulares que ele ligou com a própria senha deixam de funcionar).
+Na mesma tela se gera nova senha e se desativa uma conta (o gestor desativado perde o acesso e os celulares que ele ligou com a própria senha deixam de funcionar). Nos dois casos, quem estava conectado com aquela conta sai de todos os aparelhos.
+
+Até criar a própria senha (depois de convite, link de nova senha ou senha temporária), a conta só abre a tela **Minha senha**. Para trocar a senha depois, o painel pede a senha atual.
 
 <img src="docs/img/painel-05-novo-gestor.jpg" width="49%" alt="Novo gestor">
 

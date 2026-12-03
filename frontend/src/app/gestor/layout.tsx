@@ -31,9 +31,25 @@ export default function GestorLayout({ children }: LayoutProps<"/gestor">) {
         </header>
       }
     >
-      {children}
+      <Suspense>
+        <SoGestor>{children}</SoGestor>
+      </Suspense>
     </PainelShell>
   );
+}
+
+/**
+ * O conteúdo só aparece depois de conferir o papel (antes, a página começava a carregar junto
+ * com o cabeçalho). Os dados continuam protegidos pelo RLS; cada ação confere de novo.
+ */
+async function SoGestor({ children }: { children: React.ReactNode }) {
+  await connection();
+  const perfil = await perfilAtual();
+  if (!perfil) redirect("/login");
+  if (perfil.papel === "super_admin") redirect("/admin/empresas");
+  // Troca de senha pendente: o proxy só deixa abrir Minha senha, e o RLS ainda esconde a empresa.
+  if (!perfil.trocarSenha && !perfil.empresa) redirect("/login?sem_acesso=1");
+  return children;
 }
 
 async function EmpresaNoCelular() {
@@ -47,7 +63,7 @@ async function Gestor() {
   const perfil = await perfilAtual();
   if (perfil?.papel === "super_admin") redirect("/admin/empresas");
   // Conta sem empresa ou empresa desativada: o RLS já esconde os dados; aqui ela entende o porquê.
-  if (!perfil?.empresa) redirect("/login?sem_acesso=1");
+  if (!perfil || (!perfil.trocarSenha && !perfil.empresa)) redirect("/login?sem_acesso=1");
   const email = perfil.email;
   return (
     <span className="flex items-center gap-2.5 border-l border-border pl-3" title={email}>
