@@ -38,6 +38,14 @@ O super-admin cria e remove empresas e não pertence a nenhuma.
 
 Ele entra pelo `/login` do painel e cai em `/admin/empresas`.
 
+Para **trocar** o super-admin, crie a conta nova do mesmo jeito e rode com `--unico`: a conta nova recebe o papel e, na mesma transação, todo outro super-admin perde o dele (a conta continua no Auth, mas não entra mais no painel; o histórico não muda).
+
+```sh
+ZELAR_CONFIRMA_REMOTO=<host do banco> npm run db:super-admin -- --email=<e-mail novo> --unico
+```
+
+Um login tem um papel só: super-admin não é gestor de empresa, e vice-versa.
+
 ## 3. Painel na Vercel
 
 1. Em **Add New → Project**, importe o repositório e escolha `frontend` em **Root Directory**.
@@ -86,6 +94,21 @@ pg_dump "$SUPABASE_DB_URL" > zelar-<data>.sql
 ```
 
 Copie também os arquivos do Storage (fotos e áudios). Faça um backup antes de cada migração em produção.
+
+### Zerar a operação de uma empresa
+
+Para recomeçar do zero (depois de um teste, por exemplo) sem refazer o cadastro:
+
+```sh
+cd backend
+ZELAR_CONFIRMA_REMOTO=<host do banco> npm run db:zerar-operacao -- --empresa=<id da empresa>              # só conta
+ZELAR_CONFIRMA_REMOTO=<host do banco> npm run db:zerar-operacao -- --empresa=<id da empresa> --confirmar  # apaga
+```
+
+- **Apaga:** ordens, respostas, fotos e áudios das respostas (também do Storage), decisões do gestor, envios dos celulares, registro de geração e códigos de ligar celular. Os setores voltam a "não iniciado".
+- **Fica:** gestores, funcionários (com foto, setores e PIN), celulares autorizados, setores, equipamentos (com foto) e atividades do plano.
+- Depois, o gestor inicia os setores de novo em **Implantação**. Antes de zerar, confira que nenhum celular tem resposta esperando envio: ela voltaria recusada ("ordem não encontrada").
+- Não tem volta: faça o backup acima antes.
 
 ## 6. Primeira empresa
 

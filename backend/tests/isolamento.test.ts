@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, ehLocal } from "../tools/db/client";
+import { zerarOperacao } from "../tools/db/zerar";
 
 const API = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const PUBLICA = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
@@ -470,5 +471,50 @@ describe("sincronização", () => {
     expect((await ler())[0].tocado).toBe(true);
     const anonimo = await rest("resumo_do_setor?select=code", null);
     expect(anonimo.ok ? await anonimo.json() : []).toEqual([]);
+  });
+});
+
+describe("zerar a operação de uma empresa", () => {
+  it("apaga ordens, respostas, envios e códigos só dela, e mantém o cadastro", async () => {
+    const c = await criarEmpresa("zerar");
+    const outra = await criarEmpresa("intacta");
+    await db.query("update public.sector set start_date = current_date where company_id = any($1)", [[c.id, outra.id]]);
+    await db.query("update public.worker set photo_path = $2 where id = $1", [c.worker, `${c.worker}/1.jpg`]);
+    await db.query("update public.equipment set photo_path = $2 where id = $1", [c.equipamento, `${c.equipamento}/1.jpg`]);
+    await db.query("insert into public.device (company_id, name, token_hash) values ($1, 'celular', $2)", [c.id, randomUUID()]);
+    await db.query("insert into public.device_activation (code_hash, company_id, name, expires_at) values ($1, $2, 'x', now() + interval '10 minutes')", [randomUUID(), c.id]);
+    for (const e of [c, outra]) {
+      await db.query("select * from public.sincronizar($1, $2)", [e.worker, JSON.stringify([{ opId: randomUUID(), type: "answer", itemId: e.item, result: "problem", deviceTime: new Date().toISOString() }])]);
+      await db.query(
+        "insert into public.evidence (work_order_item_id, kind, storage_path, sha256, size_bytes, uploaded_by) values ($1, 'photo', $2, 'x', 1, $3)",
+        [e.item, `${e.item}/photo-zerar.jpg`, e.worker],
+      );
+    }
+    const contar = async (id: string) =>
+      (await db.query(
+        `select (select count(*) from public.work_order where company_id = $1)::int as ordens,
+                (select count(*) from public.evidence where company_id = $1)::int as fotos,
+                (select count(*) from public.sync_op where company_id = $1)::int as envios,
+                (select count(*) from public.device_activation where company_id = $1)::int as codigos,
+                (select count(*) from public.sector where company_id = $1 and start_date is not null)::int as iniciados,
+                (select count(*) from public.worker where company_id = $1 and photo_path is not null)::int as fotos_funcionarios,
+                (select count(*) from public.worker_sector ws join public.worker w on w.id = ws.worker_id where w.company_id = $1)::int as setores_funcionarios,
+                (select count(*) from public.equipment where company_id = $1)::int as equipamentos,
+                (select count(*) from public.plan_item where company_id = $1)::int as atividades,
+                (select count(*) from public.device where company_id = $1)::int as celulares`,
+        [id],
+      )).rows[0];
+    const antesOutra = await contar(outra.id);
+
+    const r = await zerarOperacao(db, c.id);
+    expect(r.ordens).toBe(1);
+    expect(r.arquivos).toEqual([`${c.item}/photo-zerar.jpg`]);
+    expect(await contar(c.id)).toEqual({
+      ordens: 0, fotos: 0, envios: 0, codigos: 0, iniciados: 0,
+      fotos_funcionarios: 1, setores_funcionarios: 1, equipamentos: 1, atividades: 1, celulares: 1,
+    });
+    const { rows: [eq] } = await db.query("select photo_path from public.equipment where id = $1", [c.equipamento]);
+    expect(eq.photo_path).toBe(`${c.equipamento}/1.jpg`);
+    expect(await contar(outra.id)).toEqual(antesOutra);
   });
 });
