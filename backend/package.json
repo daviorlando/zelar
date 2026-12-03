@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx --env-file=../frontend/.env tools/db/migrate.ts",
     "db:super-admin": "tsx --env-file=../frontend/.env tools/db/super-admin.ts",
+    "db:zerar-operacao": "tsx --env-file=../frontend/.env tools/db/zerar-operacao.ts",
     "import:load": "tsx --env-file=../frontend/.env tools/importer/load.ts",
     "modelo:planilha": "tsx tools/importer/modelo.ts",
     "auth:config": "tsx --env-file=../frontend/.env tools/db/auth-config.ts"
