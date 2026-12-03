@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import localFont from "next/font/local";
 import { Toaster } from "@/components/ui/sonner";
-import { CHAVE_TEMA, CHAVE_TEMA_ANTIGA } from "@/lib/tema-chave";
+import { SCRIPT_SEM_LAMPEJO } from "@/lib/tema-chave";
 import "./globals.css";
 
 const inter = Inter({
@@ -32,8 +32,6 @@ export const viewport: Viewport = {
   ],
 };
 
-/* Tema antes da primeira pintura: a escolha salva vence; sem ela, segue o sistema. */
-const semLampejo = `try{var a=localStorage.getItem("${CHAVE_TEMA_ANTIGA}");if(a!==null){localStorage.setItem("${CHAVE_TEMA}",a);localStorage.removeItem("${CHAVE_TEMA_ANTIGA}")}var t=localStorage.getItem("${CHAVE_TEMA}");if(t==="claro"||(t!=="escuro"&&window.matchMedia("(prefers-color-scheme: light)").matches))document.documentElement.classList.add("light")}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
@@ -43,7 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: semLampejo }} />
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_SEM_LAMPEJO }} />
       </head>
       <body className="min-h-dvh antialiased">
         {children}

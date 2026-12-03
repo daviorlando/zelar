@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Logo } from "@/components/zelar/logo";
+import { connection } from "next/server";
 import { supabaseForUser } from "@/lib/supabase/server";
 import { Confirmar } from "./confirmar";
 
@@ -7,6 +8,8 @@ export const metadata = { title: "Confirmar acesso" };
 
 /** O link abre a conta de quem o recebeu: se o navegador já está em outra conta, ela sai. Avisar antes. */
 async function ContaAberta() {
+  // A sessão é lida a cada pedido (e confere a validade com o relógio): nada a pré-renderizar.
+  await connection();
   const supabase = await supabaseForUser();
   const { data } = await supabase.auth.getClaims();
   const email = data?.claims?.email as string | undefined;
