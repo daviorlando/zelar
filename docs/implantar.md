@@ -84,6 +84,7 @@ O Supabase manda os convites e as recuperações de senha. O envio padrão dele 
    | Reset password | `Criar nova senha do Zelar` | conteúdo de `backend/supabase/templates/recuperar.html` |
 
 7. Teste com uma caixa real: convide um e-mail seu (passo 6) e use "Esqueci a senha" no login. Olhe também o spam; se cair lá, falta DNS ou DMARC.
+8. **Authentication → Sign In / Providers → Email:** senha mínima de 8 caracteres (o painel já exige 8) e **Secure password change** ligado (trocar a senha direto pela API, com uma sessão antiga, passa a pedir reautenticação). O painel limita a 10 tentativas de login ou de "esqueci a senha" a cada 15 minutos por IP e e-mail.
 
 ## 5. Backups
 
@@ -110,9 +111,20 @@ ZELAR_CONFIRMA_REMOTO=<host do banco> npm run db:zerar-operacao -- --empresa=<id
 - Depois, o gestor inicia os setores de novo em **Implantação**. Antes de zerar, confira que nenhum celular tem resposta esperando envio: ela voltaria recusada ("ordem não encontrada").
 - Não tem volta: faça o backup acima antes.
 
+**Zeramento completo** (para um gestor novo começar do zero): acrescente `--tudo`. Além do que está acima, apaga todos os funcionários (com crachá e setores), os celulares autorizados e as fotos de funcionários e de equipamentos, também do Storage. Ficam a empresa, os gestores, os setores, os equipamentos (sem foto) e as atividades do plano.
+
+```sh
+ZELAR_CONFIRMA_REMOTO=<host do banco> npm run db:zerar-operacao -- --empresa=<id da empresa> --tudo              # só conta
+ZELAR_CONFIRMA_REMOTO=<host do banco> npm run db:zerar-operacao -- --empresa=<id da empresa> --tudo --confirmar  # apaga
+```
+
+Para os arquivos saírem do Storage, exporte antes `NEXT_PUBLIC_SUPABASE_URL` e `SUPABASE_SECRET_KEY` da produção; sem elas o comando avisa quantos arquivos ficaram.
+
 ## 6. Primeira empresa
 
 1. Como super-admin, abra `/admin/empresas`, crie a empresa e convide o gestor pelo e-mail. Ele recebe o link, cria a senha e entra no painel da empresa.
+
+   Qualquer link de acesso (convite, "Esqueci a senha" ou **Enviar link de nova senha** no cartão da empresa) só abre a tela de criar senha: nenhuma outra tela, ação ou dado da empresa fica disponível antes disso. "Enviar link de nova senha" também desconecta o gestor de todos os aparelhos. Abra o link no navegador de quem vai usá-lo: se o navegador já estiver conectado em outra conta, a tela avisa que ela vai sair.
 2. O gestor cadastra os **Funcionários** (nome, foto, número do PIN) e imprime os crachás.
 3. O gestor cadastra **Equipamentos** (setores, equipamentos, componentes e atividades), uma a uma, **ou** você importa uma planilha:
 

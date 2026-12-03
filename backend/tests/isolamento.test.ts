@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, ehLocal } from "../tools/db/client";
-import { zerarOperacao } from "../tools/db/zerar";
+import { zerarOperacao, zerarTudo } from "../tools/db/zerar";
 
 const API = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const PUBLICA = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
@@ -516,5 +516,120 @@ describe("zerar a operação de uma empresa", () => {
     const { rows: [eq] } = await db.query("select photo_path from public.equipment where id = $1", [c.equipamento]);
     expect(eq.photo_path).toBe(`${c.equipamento}/1.jpg`);
     expect(await contar(outra.id)).toEqual(antesOutra);
+  });
+});
+
+describe("zerar tudo de uma empresa", () => {
+  it("apaga também funcionários, celulares e fotos, mantém setores, equipamentos e plano, e não toca na outra", async () => {
+    const c = await criarEmpresa("tudo");
+    const outra = await criarEmpresa("tudo-intacta");
+    await db.query("update public.sector set start_date = current_date where company_id = any($1)", [[c.id, outra.id]]);
+    for (const e of [c, outra]) {
+      await db.query("update public.worker set photo_path = $2 where id = $1", [e.worker, `${e.worker}/1`]);
+      await db.query("update public.equipment set photo_path = $2 where id = $1", [e.equipamento, `${e.equipamento}/1.jpg`]);
+      await db.query("insert into public.device (company_id, name, token_hash) values ($1, 'celular', $2)", [e.id, randomUUID()]);
+      await db.query("select * from public.sincronizar($1, $2)", [e.worker, JSON.stringify([{ opId: randomUUID(), type: "answer", itemId: e.item, result: "ok", deviceTime: new Date().toISOString() }])]);
+      await db.query(
+        "insert into public.evidence (work_order_item_id, kind, storage_path, sha256, size_bytes, uploaded_by) values ($1, 'photo', $2, 'x', 1, $3)",
+        [e.item, `${e.item}/photo-tudo.jpg`, e.worker],
+      );
+    }
+    const contar = async (id: string) =>
+      (await db.query(
+        `select (select count(*) from public.work_order where company_id = $1)::int as ordens,
+                (select count(*) from public.sync_op where company_id = $1)::int as envios,
+                (select count(*) from public.worker where company_id = $1)::int as funcionarios,
+                (select count(*) from public.worker_sector ws join public.worker w on w.id = ws.worker_id where w.company_id = $1)::int as setores_funcionarios,
+                (select count(*) from public.device where company_id = $1)::int as celulares,
+                (select count(*) from public.equipment where company_id = $1 and photo_path is not null)::int as fotos_equipamentos,
+                (select count(*) from public.sector where company_id = $1 and start_date is not null)::int as iniciados,
+                (select count(*) from public.sector where company_id = $1)::int as setores,
+                (select count(*) from public.equipment where company_id = $1)::int as equipamentos,
+                (select count(*) from public.plan_item where company_id = $1)::int as atividades,
+                (select count(*) from public.app_user where company_id = $1)::int as gestores`,
+        [id],
+      )).rows[0];
+    const antesOutra = await contar(outra.id);
+
+    const r = await zerarTudo(db, c.id);
+    expect(r.funcionarios).toBe(1);
+    expect(r.celulares).toBe(1);
+    expect(r.arquivos).toEqual([`${c.item}/photo-tudo.jpg`]);
+    expect(r.fotosDeFuncionarioArquivos).toEqual([`${c.worker}/1`]);
+    expect(r.fotosDeEquipamentoArquivos).toEqual([`${c.equipamento}/1.jpg`]);
+    expect(await contar(c.id)).toEqual({
+      ordens: 0, envios: 0, funcionarios: 0, setores_funcionarios: 0, celulares: 0, fotos_equipamentos: 0, iniciados: 0,
+      setores: 1, equipamentos: 1, atividades: 1, gestores: 1,
+    });
+    expect(await contar(outra.id)).toEqual(antesOutra);
+  });
+});
+
+describe("acesso com troca de senha pendente", () => {
+  const admin = (caminho: string, init: RequestInit) =>
+    fetch(`${API}/auth/v1/admin/${caminho}`, {
+      ...init,
+      headers: { apikey: SECRETA, authorization: `Bearer ${SECRETA}`, "content-type": "application/json", ...init.headers },
+    });
+  const entrar = async (email: string) =>
+    (await fetch(`${API}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: PUBLICA, "content-type": "application/json" },
+      body: JSON.stringify({ email, password: "senha-de-teste-123" }),
+    }).then((r) => r.json())) as { access_token?: string; refresh_token?: string };
+
+  it("o RLS não mostra nem grava nada da empresa até a pessoa criar a senha", async () => {
+    const c = await criarEmpresa("troca");
+    const { rows: [conta] } = await db.query("select email from auth.users where id = $1", [c.userId]);
+    await admin(`users/${c.userId}`, { method: "PUT", body: JSON.stringify({ app_metadata: { trocar_senha: true } }) });
+    const pendente = (await entrar(conta.email)).access_token!;
+    expect(await (await rest("worker?select=id", pendente)).json()).toEqual([]);
+    expect(await (await rest("work_order?select=id", pendente)).json()).toEqual([]);
+    const grava = await rest(`worker?id=eq.${c.worker}`, pendente, { method: "PATCH", body: JSON.stringify({ name: "Invadido" }) });
+    expect(grava.ok ? await grava.json() : []).toEqual([]);
+    const { rows: [w] } = await db.query("select name from public.worker where id = $1", [c.worker]);
+    expect(w.name).not.toBe("Invadido");
+
+    await admin(`users/${c.userId}`, { method: "PUT", body: JSON.stringify({ app_metadata: { trocar_senha: false } }) });
+    const liberado = (await entrar(conta.email)).access_token!;
+    expect(await (await rest("worker?select=id", liberado)).json()).toEqual([{ id: c.worker }]);
+  });
+
+  it("só o servidor derruba sessões, e derrubar invalida o token de renovação", async () => {
+    const c = await criarEmpresa("sessoes");
+    const { rows: [conta] } = await db.query("select email from auth.users where id = $1", [c.userId]);
+    const sessao = await entrar(conta.email);
+    const recusada = await rpc("encerrar_sessoes", { conta: c.userId }, sessao.access_token!);
+    expect(recusada.ok).toBe(false);
+    expect((await db.query("select count(*)::int as n from auth.sessions where user_id = $1", [c.userId])).rows[0].n).toBeGreaterThan(0);
+
+    const pelaChave = await fetch(`${API}/rest/v1/rpc/encerrar_sessoes`, {
+      method: "POST",
+      headers: { apikey: SECRETA, authorization: `Bearer ${SECRETA}`, "content-type": "application/json" },
+      body: JSON.stringify({ conta: c.userId }),
+    });
+    expect(pelaChave.ok).toBe(true);
+    expect((await db.query("select count(*)::int as n from auth.sessions where user_id = $1", [c.userId])).rows[0].n).toBe(0);
+    // O token de acesso ainda não venceu, mas a sessão dele acabou: não vê mais a empresa.
+    expect(await (await rest("worker?select=id", sessao.access_token!)).json()).toEqual([]);
+    const renovar = await fetch(`${API}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: { apikey: PUBLICA, "content-type": "application/json" },
+      body: JSON.stringify({ refresh_token: sessao.refresh_token }),
+    });
+    expect(renovar.ok).toBe(false);
+  });
+
+  it("o limite de login conta por chave e não é chamável pelo gestor", async () => {
+    const chave = `teste-${randomUUID()}`;
+    let ultima = 0;
+    for (let i = 0; i < 11; i++) {
+      ultima = (await db.query("select tentativas from public.reservar_tentativa_de_login($1)", [chave])).rows[0].tentativas;
+    }
+    expect(ultima).toBe(11);
+    const outra = (await db.query("select tentativas from public.reservar_tentativa_de_login($1)", [`${chave}-outra`])).rows[0].tentativas;
+    expect(outra).toBe(1);
+    const recusada = await rpc("reservar_tentativa_de_login", { chave }, a.token);
+    expect(recusada.ok).toBe(false);
   });
 });

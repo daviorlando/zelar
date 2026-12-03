@@ -118,6 +118,8 @@ async function peloGestor(email: string, password: unknown): Promise<Ligacao | R
   const { data, error } = await auth.auth.signInWithPassword({ email: endereco, password });
   if (error || !data.user) return error?.status === 429 ? recusa(AGUARDE, 429) : recusa("email ou senha incorretos");
   try {
+    // Senha temporária ou link ainda não trocados por uma senha própria não ligam celular.
+    if (data.user.app_metadata?.trocar_senha) return recusa("crie sua senha no painel antes de ligar o celular");
     const { data: perfil } = await supabaseAdmin()
       .from("app_user")
       .select("role, company_id, company:company_id (active)")
@@ -128,6 +130,7 @@ async function peloGestor(email: string, password: unknown): Promise<Ligacao | R
     const dia = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }).format(new Date());
     return { companyId: perfil.company_id, nome: `Celular ligado por ${endereco} em ${dia}`, criadoPor: data.user.id, via: "senha" };
   } finally {
-    await auth.auth.signOut();
+    // Só esta sessão de conferência: "global" (o padrão) tiraria o gestor do painel aberto.
+    await auth.auth.signOut({ scope: "local" });
   }
 }

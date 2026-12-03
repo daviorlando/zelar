@@ -9,6 +9,8 @@ export type Perfil = {
   empresaId: string | null;
   /** Null também quando a empresa foi desativada: o RLS esconde a linha. */
   empresa: string | null;
+  /** Entrou por link ou senha temporária e ainda não escolheu a própria senha. */
+  trocarSenha: boolean;
 };
 
 /** Quem está conectado, pela própria sessão. Null sem sessão ou sem linha em app_user.
@@ -29,19 +31,23 @@ export const perfilAtual = cache(async (): Promise<Perfil | null> => {
     papel: linha.role,
     empresaId: linha.company_id,
     empresa,
+    trocarSenha: (sessao?.claims?.app_metadata as { trocar_senha?: boolean } | undefined)?.trocar_senha === true,
   };
 });
 
-/** Gestor de empresa ativa: as ações com a chave secreta (que ignora o RLS) passam por aqui. */
+/**
+ * Gestor de empresa ativa, já com a própria senha: as ações com a chave secreta (que ignora o
+ * RLS) passam por aqui. Quem ainda precisa trocar a senha só consegue trocar a senha.
+ */
 export async function exigirGestor(): Promise<(Perfil & { empresaId: string }) | null> {
   const perfil = await perfilAtual();
-  if (!perfil || perfil.papel !== "manager" || !perfil.empresaId || !perfil.empresa) return null;
+  if (!perfil || perfil.trocarSenha || perfil.papel !== "manager" || !perfil.empresaId || !perfil.empresa) return null;
   return perfil as Perfil & { empresaId: string };
 }
 
 export async function exigirSuperAdmin(): Promise<Perfil | null> {
   const perfil = await perfilAtual();
-  return perfil?.papel === "super_admin" ? perfil : null;
+  return perfil?.papel === "super_admin" && !perfil.trocarSenha ? perfil : null;
 }
 
 /** Links de email usam só esta origem, nunca o cabeçalho Host do pedido. */

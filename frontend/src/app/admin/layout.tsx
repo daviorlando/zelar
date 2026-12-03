@@ -4,14 +4,17 @@ import { Suspense } from "react";
 import { logout } from "@/app/login/actions";
 import { Button } from "@/components/zelar/button";
 import { Logo } from "@/components/zelar/logo";
-import { exigirSuperAdmin } from "@/lib/empresa";
+import { perfilAtual } from "@/lib/empresa";
 
 export const metadata = { title: { default: "Administração", template: "%s · Zelar" } };
 
-/** Quem não é super-admin não vê esta área. Cada ação confere de novo: o layout não protege as ações. */
+/**
+ * Quem não é super-admin não vê esta área. Cada ação confere de novo: o layout não protege as
+ * ações. Com troca de senha pendente, o proxy só deixa abrir Minha senha.
+ */
 async function SoSuperAdmin({ children }: { children: React.ReactNode }) {
   await connection();
-  if (!(await exigirSuperAdmin())) redirect("/gestor/quadro");
+  if ((await perfilAtual())?.papel !== "super_admin") redirect("/gestor/quadro");
   return children;
 }
 
