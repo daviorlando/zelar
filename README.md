@@ -45,6 +45,7 @@ Android 10 ou mais novo. Na primeira abertura, o gestor gera um código em **Cel
 
 Para usar a sua própria instância (Supabase, Vercel, e-mail, celulares), siga [docs/implantar.md](docs/implantar.md).
 Para ver como uma empresa real foi implantada, veja [exemplos/ecogesso/](exemplos/ecogesso/README.md).
+Para entender o fluxo e testar tudo sozinho em produção (com usuário de teste e limpeza no fim), veja [docs/guia-de-teste.md](docs/guia-de-teste.md).
 
 ## Desenvolvimento local
 
