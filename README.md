@@ -1,11 +1,30 @@
-# Zelar — manutenção preventiva para equipes de campo
+<p align="center">
+  <img src="docs/img/zelar-banner.png" alt="Zelar: manutenção preventiva do cronograma ao campo, com o painel do gestor e o app de campo" width="100%">
+</p>
 
-Aplicativo de campo que funciona sem internet e pode ser usado por quem não lê: figuras, áudios, botões grandes e PIN numérico.
-O painel web do gestor cadastra equipes e equipamentos, gera as ordens pela frequência de cada atividade e mostra o que foi feito.
+<p align="center">
+  <a href="https://github.com/mathborges258/zelar/releases/latest"><img src="https://img.shields.io/github/v/release/mathborges258/zelar?label=app%20Android&color=2f5bd8&style=flat-square" alt="Última versão do app"></a>
+  <a href="https://github.com/mathborges258/zelar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mathborges258/zelar/ci.yml?branch=main&label=testes&style=flat-square" alt="Testes"></a>
+  <img src="https://img.shields.io/badge/painel-Next.js-0b1736?style=flat-square" alt="Next.js">
+  <img src="https://img.shields.io/badge/app-Flutter-0b1736?style=flat-square" alt="Flutter">
+  <img src="https://img.shields.io/badge/dados-Supabase-0b1736?style=flat-square" alt="Supabase">
+</p>
+
+<p align="center">
+  <a href="https://zelar-vert.vercel.app/baixar"><b>Baixar o app</b></a> ·
+  <a href="https://zelar-vert.vercel.app/login"><b>Abrir o painel</b></a> ·
+  <a href="docs/implantar.md"><b>Implantar</b></a> ·
+  <a href="#cadastros-passo-a-passo"><b>Cadastros, passo a passo</b></a>
+</p>
+
+**Zelar** é um sistema de manutenção preventiva para equipes de campo, em duas partes:
+
+| Parte | O que faz |
+| --- | --- |
+| 📱 **App de campo** | Funciona sem internet e pode ser usado por quem não lê: figuras, áudios, botões grandes e PIN numérico. Cada funcionário entra pelo crachá e vê só as tarefas do próprio setor. |
+| 🖥️ **Painel do gestor** | Cadastra equipes, equipamentos e atividades, gera as ordens pela frequência de cada uma e mostra ao vivo o que foi feito, o que travou e o que espera validação. |
 
 ## Baixar o app
-
-[![Última versão](https://img.shields.io/github/v/release/mathborges258/zelar?label=%C3%BAltima%20vers%C3%A3o)](https://github.com/mathborges258/zelar/releases/latest)
 
 - **Pelo celular:** abra https://zelar-vert.vercel.app/baixar e toque em baixar.
 - **Direto do GitHub:** https://github.com/mathborges258/zelar/releases/latest (`zelar-<versão>-arm64.apk` serve para quase todos os aparelhos atuais; `arm32` para os antigos; `SHA256SUMS.txt` confere o arquivo).
